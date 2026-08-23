@@ -12,11 +12,14 @@ Smart Lamp Controller is a Python application for controlling Tuya-based RGB sma
 # Install dependencies
 pip install -r requirements.txt
 
+# Or use the interactive launcher (menu covers all commands below)
+run.bat
+
 # Run the main GUI application
 python smart_lamp_controller/main.py
 
-# Run standalone GUI (from root lamp directory)
-python improved_lamp_controller.py
+# Run the screen color analyzer (standalone ambilight tuning tool)
+python screen_color_analyzer.py
 
 # Run tests
 pytest smart_lamp_controller/tests/
@@ -33,7 +36,7 @@ python smart_lamp_controller/scripts/build.py
 
 ## Architecture
 
-The project has two layers: standalone scripts at root (`improved_lamp_controller.py`, `local_lamp_gui.py`) and the organized `smart_lamp_controller/` package.
+The project is the organized `smart_lamp_controller/` package, plus one standalone companion tool at root (`screen_color_analyzer.py`, for ambilight tuning).
 
 ### Key Modules (smart_lamp_controller/)
 

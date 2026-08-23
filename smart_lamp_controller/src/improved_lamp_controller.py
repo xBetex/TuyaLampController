@@ -4,6 +4,7 @@ Smart Lamp Controller - Improved Version
 Modular architecture with better separation of concerns
 """
 
+import ipaddress
 import tkinter as tk
 from tkinter import ttk, colorchooser, messagebox
 import threading
@@ -13,6 +14,10 @@ import time
 import sys
 import os
 from typing import Optional
+
+
+if os.environ.get("DISPLAY") is None and os.name == "nt":
+    tk.Tk().withdraw()
 
 # Add parent directories to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
@@ -185,6 +190,7 @@ class LampControllerUI:
 
         # Connection tools
         ttk.Button(status_frame, text="Check Connection", command=self.on_check_connection).pack(side=tk.RIGHT)
+        ttk.Button(status_frame, text="Settings", command=self.open_settings).pack(side=tk.RIGHT, padx=(0, 6))
         ttk.Button(status_frame, text="Reconnect", command=self.on_reconnect).pack(side=tk.RIGHT, padx=(0, 6))
     
     def setup_power_controls(self, parent):
@@ -1651,6 +1657,69 @@ class LampControllerUI:
             else:
                 self.logger.error("Reconnect failed")
         threading.Thread(target=_reconn, daemon=True).start()
+    
+    def open_settings(self):
+        """Open the device settings dialog"""
+        try:
+            if hasattr(self, 'settings_win') and self.settings_win.winfo_exists():
+                self.settings_win.lift()
+                return
+        except Exception:
+            pass
+
+        self.settings_win = tk.Toplevel(self.root)
+        self.settings_win.title("Device Settings")
+        self.settings_win.transient(self.root)
+        self.settings_win.resizable(False, False)
+        self.settings_win.grab_set()
+
+        frame = ttk.Frame(self.settings_win, padding="15")
+        frame.pack(fill=tk.BOTH, expand=True)
+
+        ttk.Label(frame, text="Device IP Address:").grid(row=0, column=0, sticky=tk.W, pady=(0, 6))
+        self.settings_ip_var = tk.StringVar(value=self.config.get('device.address', ''))
+        ip_entry = ttk.Entry(frame, textvariable=self.settings_ip_var, width=28)
+        ip_entry.grid(row=1, column=0, sticky=tk.W+tk.E)
+        ip_entry.focus()
+
+        ttk.Label(frame, text="Change the lamp's local IP address and reconnect.").grid(row=2, column=0, sticky=tk.W, pady=(8, 12))
+
+        btn_frame = ttk.Frame(frame)
+        btn_frame.grid(row=3, column=0, sticky=tk.E)
+        ttk.Button(btn_frame, text="Cancel", command=self.settings_win.destroy).pack(side=tk.RIGHT, padx=(0, 8))
+        ttk.Button(btn_frame, text="Save", command=lambda: self.on_save_settings(reconnect=False)).pack(side=tk.RIGHT, padx=(0, 8))
+        ttk.Button(btn_frame, text="Save + Reconnect", command=lambda: self.on_save_settings(reconnect=True)).pack(side=tk.RIGHT)
+
+        self.settings_win.columnconfigure(0, weight=1)
+        self.settings_win.protocol("WM_DELETE_WINDOW", self.settings_win.destroy)
+
+    def on_save_settings(self, reconnect: bool = False):
+        """Save device IP changes, optionally reconnecting."""
+        ip_value = self.settings_ip_var.get().strip()
+        if not ip_value:
+            messagebox.showerror("Invalid IP", "Please enter a valid IP address.")
+            return
+
+        try:
+            ipaddress.ip_address(ip_value)
+        except ValueError:
+            messagebox.showerror("Invalid IP", "Please enter a valid IPv4 or IPv6 address.")
+            return
+
+        old_ip = self.config.get('device.address', '')
+        self.config.set('device.address', ip_value)
+        saved = self.config.save()
+        if not saved:
+            messagebox.showerror("Save Failed", "Unable to save lamp configuration.")
+            return
+
+        # Update the device manager config reference so future reconnects use the new address
+        self.device_manager.device_config['address'] = ip_value
+        self.status_var.set(f"Saved IP: {ip_value}")
+        self.settings_win.destroy()
+
+        if reconnect and ip_value != old_ip:
+            self.on_reconnect()
     
     # Event handlers
     def on_device_status(self, status):

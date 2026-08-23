@@ -1,3 +1,4 @@
+.venv/
 __pycache__/
 *.pyc
 *.pyo
@@ -5,9 +6,14 @@ logs/
 nul
 lamp_config.json
 snapshot.json
+devices.json
+devices_list.json
+tinytuya.json
+tuya-raw.json
 *.egg-info/
 dist/
 build/
 .idea/
 .vscode/
+.claude/
 *.spec

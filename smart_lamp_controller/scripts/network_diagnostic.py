@@ -94,14 +94,18 @@ def main():
         print("❌ Could not determine local IP addresses")
         return
 
-    # Use first IP for network scan
+    # Prefer 192.168.x.x IP (real LAN), fall back to first IP
     base_ip = local_ips[0]
+    for ip in local_ips:
+        if ip.startswith("192.168."):
+            base_ip = ip
+            break
     network_range = get_network_range(base_ip)
 
     print(f"\n🌐 Network Range: {base_ip}/24")
     print(f"📡 Scanning network for active hosts...")
 
-    active_hosts = scan_network(network_range[:50])  # Limit scan for speed
+    active_hosts = scan_network(network_range)
 
     print(f"✅ Found {len(active_hosts)} active hosts:")
     for host in active_hosts:

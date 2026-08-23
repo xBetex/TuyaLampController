@@ -20,14 +20,12 @@ Python application for controlling Tuya-based RGB smart lamps over the local net
 # Install dependencies
 pip install -r requirements.txt
 
-# Run the main GUI
-python smart_lamp_controller/main.py
+# Interactive launcher (menu: run the app, tune ambilight, pair a device, tests, build...)
+run.bat
 
-# Or run the standalone controller
-python improved_lamp_controller.py
-
-# Run the screen color analyzer
-python screen_color_analyzer.py
+# Or run directly
+python smart_lamp_controller/main.py       # Main GUI
+python screen_color_analyzer.py            # Screen color analyzer (ambilight tuning)
 ```
 
 ### First-time setup
@@ -50,8 +48,8 @@ python screen_color_analyzer.py
 ## Project Structure
 
 ```
+├── run.bat                         # Single launcher — menu for every command below
 ├── screen_color_analyzer.py        # Standalone ambilight tuning tool (screenshot above)
-├── improved_lamp_controller.py     # Standalone GUI controller
 ├── smart_lamp_controller/          # Main organized package
 │   ├── main.py                     #   Entry point
 │   ├── core/

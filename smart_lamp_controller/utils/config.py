@@ -59,7 +59,12 @@ class Config:
                 with open(self.config_file, 'r') as f:
                     loaded_config = json.load(f)
                 # Merge with defaults to handle missing keys
-                return self._merge_configs(self.DEFAULT_CONFIG, loaded_config)
+                merged = self._merge_configs(self.DEFAULT_CONFIG, loaded_config)
+                if isinstance(merged.get('device'), dict):
+                    address = merged['device'].get('address')
+                    if isinstance(address, (int, float)):
+                        merged['device']['address'] = str(address)
+                return merged
             except (json.JSONDecodeError, IOError) as e:
                 print(f"Error loading config: {e}. Using defaults.")
         
