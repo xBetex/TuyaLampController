@@ -24,14 +24,23 @@ pip install -r requirements.txt
 run.bat
 
 # Or run directly
-python smart_lamp_controller/main.py       # Main GUI
-python screen_color_analyzer.py            # Screen color analyzer (ambilight tuning)
+python smart_lamp_controller/main.py          # Main GUI (all features)
+python smart_lamp_controller/main_fast.py     # Fast mode — white/color/effects, no audio/ambilight
+python smart_lamp_controller/main_tray.py     # Tray / Taskbar resident mode (0% CPU background)
+python smart_lamp_controller/main_minimal.py  # Minimal mode — power + white + color only
+python screen_color_analyzer.py               # Screen color analyzer (ambilight tuning)
+start_tray.vbs                                # Launch tray mode 100% silently (no console window)
+setup_startup.bat                             # Configure auto-start with Windows & desktop shortcut
 ```
+
+Only one instance (main, fast, or minimal mode) can run at a time — they lock against each other so they don't fight over control of the lamp.
 
 ### First-time setup
 
 1. Get your device's **ID**, **IP address**, and **local key** from the Tuya app or cloud API
-2. Run `python smart_lamp_controller/scripts/pair_lamp.py` to pair, or create `lamp_config.json` manually:
+2. Run `python smart_lamp_controller/scripts/pair_lamp.py` to pair (device must be in pairing mode), or
+   `python smart_lamp_controller/scripts/get_local_key.py` to fetch it via Tuya Cloud API (needs an
+   approved IoT Core project — see `tinytuya.json` credentials), or create `lamp_config.json` manually:
 
 ```json
 {
@@ -45,13 +54,18 @@ python screen_color_analyzer.py            # Screen color analyzer (ambilight tu
 }
 ```
 
+If the local_key ever changes, you don't need to re-edit the file by hand — every mode has a
+**Settings** button (IP + local_key, with a show/hide toggle) that updates and reconnects in place.
+
 ## Project Structure
 
 ```
 ├── run.bat                         # Single launcher — menu for every command below
 ├── screen_color_analyzer.py        # Standalone ambilight tuning tool (screenshot above)
 ├── smart_lamp_controller/          # Main organized package
-│   ├── main.py                     #   Entry point
+│   ├── main.py                     #   Entry point (full app)
+│   ├── main_fast.py                #   Fast entry point — white/color/effects, no audio/ambilight
+│   ├── main_minimal.py             #   Minimal entry point — power + white + color only
 │   ├── core/
 │   │   ├── device_manager.py       #   Thread-safe Tuya communication (command queue + conflation)
 │   │   ├── effects_engine.py       #   Effect lifecycle management
@@ -60,7 +74,10 @@ python screen_color_analyzer.py            # Screen color analyzer (ambilight tu
 │   │   ├── smart_ambient_processor.py  #   Intelligent color scoring
 │   │   └── audio_processor.py      #   RMS, beat detection, frequency analysis
 │   ├── src/
-│   │   ├── improved_lamp_controller.py  #   Main tkinter GUI
+│   │   ├── improved_lamp_controller.py  #   Main tkinter GUI (full app)
+│   │   ├── simple_lamp_controller.py    #   Fast-mode GUI (white/color/effects only)
+│   │   ├── minimal_lamp_controller.py   #   Minimal-mode GUI (power/white/color only)
+│   │   ├── settings_dialog.py      #   Shared IP + local_key dialog (all 3 entry points)
 │   │   ├── tabs/                   #   Modular UI tabs (color, effects, audio, ambilight)
 │   │   └── api_server.py           #   REST API (stdlib http.server)
 │   └── utils/

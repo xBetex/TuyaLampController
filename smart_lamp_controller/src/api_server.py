@@ -18,6 +18,7 @@ def _bad(msg, code=400):
 class LampApiHandler(BaseHTTPRequestHandler):
     device_manager = None
     effects_engine = None
+    ui_callback = None
 
     def _send(self, code: int, payload: dict):
         body = json.dumps(payload).encode("utf-8")
@@ -69,6 +70,26 @@ class LampApiHandler(BaseHTTPRequestHandler):
             route = self.path
             dm = self.device_manager
             fx = self.effects_engine
+
+            # Window control
+            if route == "/window/show":
+                if LampApiHandler.ui_callback:
+                    LampApiHandler.ui_callback("show")
+                code, payload = _ok({"window": "shown"})
+                self._send(code, payload)
+                return
+            if route == "/window/hide":
+                if LampApiHandler.ui_callback:
+                    LampApiHandler.ui_callback("hide")
+                code, payload = _ok({"window": "hidden"})
+                self._send(code, payload)
+                return
+            if route == "/window/toggle":
+                if LampApiHandler.ui_callback:
+                    LampApiHandler.ui_callback("toggle")
+                code, payload = _ok({"window": "toggled"})
+                self._send(code, payload)
+                return
 
             # Connection
             if route == "/connect":
@@ -286,9 +307,10 @@ class LampApiHandler(BaseHTTPRequestHandler):
             self._send(code, payload)
 
 
-def start_api_server(device_manager, effects_engine, host: str = "0.0.0.0", port: int = 8765):
+def start_api_server(device_manager, effects_engine, host: str = "0.0.0.0", port: int = 8765, ui_callback=None):
     LampApiHandler.device_manager = device_manager
     LampApiHandler.effects_engine = effects_engine
+    LampApiHandler.ui_callback = ui_callback
     httpd = HTTPServer((host, port), LampApiHandler)
 
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)

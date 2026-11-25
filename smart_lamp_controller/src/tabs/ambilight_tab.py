@@ -101,6 +101,13 @@ class AmbilightTab(BaseTab):
 
         ttk.Separator(self.content, orient='horizontal').pack(fill=tk.X, pady=20)
 
+        # Test Screen section (for verifying lamp response visually)
+        test_frame = self.create_labeled_frame("Test Screen")
+        ttk.Label(test_frame, text="Open a test window with color bars and patches.").pack(anchor=tk.W)
+        ttk.Button(
+            test_frame, text="Open Test Pattern", command=self.open_test_pattern
+        ).pack(fill=tk.X, pady=(6, 0))
+
         # Export to controller
         self.controller.ambi_btn = self.ambi_btn
         self.controller.ambi_alpha_var = self.ambi_alpha_var
@@ -205,13 +212,35 @@ class AmbilightTab(BaseTab):
         if AMBILIGHT_AVAILABLE:
             try:
                 import mss
+                from screeninfo import get_monitors
+
+                # Get descriptive names from screeninfo, keyed by geometry to match mss
+                screen_names = {}
+                try:
+                    for m in get_monitors():
+                        key = (m.x, m.y, m.width, m.height)
+                        screen_names[key] = f"{m.name} {'(Primary)' if m.is_primary else ''}".strip()
+                except Exception:
+                    pass
+
                 with mss.mss() as sct:
                     for i, m in enumerate(sct.monitors):
                         if i == 0:
                             continue  # Skip 'all monitors' virtual display
-                        monitors.append(f"Display {i} ({m['width']}x{m['height']})")
+                        key = (m['left'], m['top'], m['width'], m['height'])
+                        name = screen_names.get(key, f"Display {i}")
+                        monitors.append(f"{name} ({m['width']}x{m['height']})")
             except Exception:
-                pass
+                # Basic fallback without screeninfo
+                try:
+                    import mss
+                    with mss.mss() as sct:
+                        for i, m in enumerate(sct.monitors):
+                            if i == 0:
+                                continue
+                            monitors.append(f"Display {i} ({m['width']}x{m['height']})")
+                except Exception:
+                    pass
 
         if not monitors:
             monitors = ["Primary Display"]
@@ -219,6 +248,56 @@ class AmbilightTab(BaseTab):
         self.monitor_combo['values'] = monitors
         if monitors:
             self.monitor_combo.current(0)
+
+    def open_test_pattern(self):
+        """Open a test pattern window with color bars to evaluate lamp output"""
+        try:
+            if getattr(self, '_test_pattern_win', None) and tk.Toplevel.winfo_exists(self._test_pattern_win):
+                self._test_pattern_win.lift()
+                return
+        except Exception:
+            pass
+
+        win = tk.Toplevel(self.root)
+        self._test_pattern_win = win
+        win.title("Test Pattern - Color Bars")
+        win.geometry("800x450")
+        win.minsize(600, 340)
+        container = ttk.Frame(win, padding=10)
+        container.pack(fill=tk.BOTH, expand=True)
+        canvas = tk.Canvas(container, bg="#000000")
+        canvas.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(
+            container,
+            text="Resize the window to scale the pattern. Use this to check lamp color following."
+        ).pack(anchor=tk.W, pady=(8, 0))
+
+        def draw_pattern():
+            canvas.delete("all")
+            w = max(100, canvas.winfo_width())
+            h = max(100, canvas.winfo_height())
+            bars = ["#ffffff", "#ffff00", "#00ffff", "#00ff00", "#ff00ff", "#ff0000", "#0000ff"]
+            bar_w = w / len(bars)
+            for i, col in enumerate(bars):
+                x0, x1 = int(i * bar_w), int((i + 1) * bar_w)
+                canvas.create_rectangle(x0, 0, x1, int(h * 0.65), fill=col, outline="")
+
+            steps = 16
+            y0, y1 = int(h * 0.65), int(h * 0.85)
+            for i in range(steps):
+                g = int(255 * i / (steps - 1))
+                col = f"#{g:02x}{g:02x}{g:02x}"
+                x0, x1 = int(w * i / steps), int(w * (i + 1) / steps)
+                canvas.create_rectangle(x0, y0, x1, y1, fill=col, outline="")
+
+            patches = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff"]
+            p_w = w / len(patches)
+            for i, col in enumerate(patches):
+                x0, x1 = int(i * p_w), int((i + 1) * p_w)
+                canvas.create_rectangle(x0, y1, x1, h, fill=col, outline="#101010")
+
+        canvas.bind("<Configure>", lambda e: draw_pattern())
+        draw_pattern()
 
     # Event handlers
     def toggle_ambilight(self):

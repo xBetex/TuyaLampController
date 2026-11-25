@@ -5,7 +5,6 @@ import threading
 import time
 import logging
 import os
-from queue import Queue, Empty
 from typing import Optional, Callable, Dict, Any
 import tinytuya
 
@@ -18,6 +17,7 @@ class DeviceManager:
         self.device: Optional[tinytuya.BulbDevice] = None
         self.is_connected = False
         self.running = True
+        self.last_activity = time.time()
         
         # Thread-safe command queue with conflation support
         self._cmd_list = []
@@ -60,50 +60,141 @@ class DeviceManager:
             except Exception as e:
                 self.logger.error(f"Connection callback error: {e}")
     
+    def _create_device(self) -> tinytuya.BulbDevice:
+        """Create and configure a BulbDevice instance with optimal socket settings."""
+        dev = tinytuya.BulbDevice(
+            dev_id=self.device_config['id'],
+            address=self.device_config['address'],
+            local_key=self.device_config['local_key']
+        )
+        dev.set_version(float(self.device_config['version']))
+        dev.set_socketTimeout(2.0)
+        dev.set_socketRetryLimit(2)
+        dev.set_socketRetryDelay(0.05)
+        dev.set_socketPersistent(True)
+        dev.set_socketNODELAY(True)
+
+        # Pre-configure data points so tinytuya never guesses wrong
+        power_dp = int(self.data_points.get('power', 20))
+        mode_dp = int(self.data_points.get('mode', 21))
+        bright_dp = int(self.data_points.get('brightness', 22))
+        temp_dp = int(self.data_points.get('temperature', 23))
+
+        dev.dpset['switch'] = power_dp
+        dev.dpset['mode'] = mode_dp
+        dev.dpset['brightness'] = bright_dp
+        dev.dpset['colourtemp'] = temp_dp
+        dev.dpset['value_min'] = 10
+        dev.dpset['value_max'] = 1000
+
+        return dev
+
+    def _reset_socket(self):
+        """Cleanly close and reset socket so next operation opens a fresh one."""
+        try:
+            if self.device:
+                self.device.close()
+        except Exception:
+            pass
+
+    def _send_keepalive(self):
+        """Silently ping device to keep TCP socket alive and detect disconnects."""
+        if not self.device:
+            return
+        try:
+            res = self.device.heartbeat()
+            if isinstance(res, dict) and 'Error' in res:
+                self.logger.debug(f"Keepalive heartbeat error: {res}, resetting socket")
+                self._reset_socket()
+            else:
+                self.last_activity = time.time()
+        except Exception as e:
+            self.logger.debug(f"Keepalive exception: {e}, resetting socket")
+            self._reset_socket()
+
     def _device_worker(self):
-        """Worker thread for processing device commands"""
+        """Worker thread for processing device commands with keepalive and auto-retry."""
         consecutive_failures = 0
         MAX_FAILURES = 3
+        KEEPALIVE_INTERVAL = 15.0  # seconds
 
         while self.running:
             try:
+                cmd_data = None
                 with self.queue_lock:
                     while not self._cmd_list and self.running:
-                        if not self.queue_condition.wait(timeout=0.2):
+                        time_since_act = time.time() - self.last_activity
+                        wait_time = max(0.2, min(2.0, KEEPALIVE_INTERVAL - time_since_act))
+                        if not self.queue_condition.wait(timeout=wait_time):
                             break
 
-                    if not self._cmd_list or not self.running:
-                        continue
+                    if not self.running:
+                        break
 
-                    cmd_data = self._cmd_list.pop(0)
+                    if self._cmd_list:
+                        cmd_data = self._cmd_list.pop(0)
 
+                # Idle timeout -> keepalive ping to maintain TCP connection warm
+                if not cmd_data:
+                    if self.is_connected and self.device and (time.time() - self.last_activity >= KEEPALIVE_INTERVAL):
+                        self._send_keepalive()
+                    continue
+
+                self.last_activity = time.time()
                 fn = cmd_data['fn']
                 args = cmd_data['args']
                 kwargs = cmd_data['kwargs']
 
-                if self.is_connected and self.device:
+                # If device is not connected, try re-establishing connection first
+                if not self.is_connected or not self.device:
+                    self.logger.info("Attempting to connect before executing queued command...")
+                    if not self._try_reconnect_socket():
+                        self.logger.warning("Could not establish connection to execute command")
+                        continue
+
+                # Execute with automatic immediate retry if socket was stale
+                success = False
+                for attempt in range(2):
                     try:
-                        fn(*args, **kwargs)
+                        res = fn(*args, **kwargs)
+                        # Check if tinytuya returned an error dictionary
+                        if isinstance(res, dict) and 'Error' in res:
+                            err_msg = res.get('Error', 'Unknown Error')
+                            self.logger.warning(f"Device command returned error (attempt {attempt+1}/2): {err_msg}")
+                            if attempt == 0:
+                                # Stale socket — reset socket and retry immediately
+                                self._reset_socket()
+                                time.sleep(0.05)
+                                continue
+                            break
+
+                        # Successful execution!
+                        success = True
                         consecutive_failures = 0
-                        # Minimal delay after high-frequency commands
+                        self.last_activity = time.time()
                         if cmd_data.get('conflate_key'):
                             time.sleep(0.015)
+                        break
+
                     except Exception as e:
-                        consecutive_failures += 1
-                        self.logger.error(f"Device execution error ({consecutive_failures}/{MAX_FAILURES}): {e}")
+                        self.logger.warning(f"Device execution exception (attempt {attempt+1}/2): {e}")
+                        if attempt == 0:
+                            self._reset_socket()
+                            time.sleep(0.05)
+                            continue
+                        break
 
-                        if consecutive_failures >= MAX_FAILURES:
-                            self.logger.warning("Connection lost — too many consecutive failures, reconnecting...")
-                            self._notify_status("Connection lost — reconnecting...")
-                            self._notify_connection(False)
+                if not success:
+                    consecutive_failures += 1
+                    self.logger.error(f"Device command failed after retry ({consecutive_failures}/{MAX_FAILURES})")
 
-                            # Flush stale commands that would also fail
-                            with self.queue_lock:
-                                self._cmd_list.clear()
+                    if consecutive_failures >= MAX_FAILURES:
+                        self.logger.warning("Connection lost — too many consecutive failures, reconnecting...")
+                        self._notify_status("Connection lost — reconnecting...")
+                        self._notify_connection(False)
 
-                            # Attempt to re-establish the socket
-                            if self._try_reconnect_socket():
-                                consecutive_failures = 0
+                        if self._try_reconnect_socket():
+                            consecutive_failures = 0
 
             except Exception as e:
                 self.logger.error(f"Device worker error: {e}")
@@ -112,27 +203,15 @@ class DeviceManager:
     def _try_reconnect_socket(self) -> bool:
         """Attempt to silently re-establish the device socket. Returns True on success."""
         try:
-            if self.device:
-                try:
-                    self.device.close()
-                except Exception:
-                    pass
+            self._reset_socket()
+            time.sleep(0.1)
 
-            time.sleep(1)
-
-            self.device = tinytuya.BulbDevice(
-                dev_id=self.device_config['id'],
-                address=self.device_config['address'],
-                local_key=self.device_config['local_key']
-            )
-            self.device.set_version(float(self.device_config['version']))
-            self.device.set_socketTimeout(5)
-            self.device.set_socketPersistent(True)
-
+            self.device = self._create_device()
             data = self.device.status()
             if data and 'Error' not in str(data):
                 self._notify_connection(True)
                 self._notify_status("Reconnected ✅")
+                self._parse_and_notify_status(data)
                 self.logger.info("Socket reconnected successfully")
                 return True
             else:
@@ -146,11 +225,7 @@ class DeviceManager:
             return False
     
     def send_command(self, fn: Callable, *args, urgent: bool = False, **kwargs):
-        """Queue a command for execution with conflation and priority support"""
-        if not self.is_connected:
-            self.logger.warning("Device not connected - command ignored")
-            return
-
+        """Queue a command for execution with conflation and priority support."""
         if not self.device:
             return
 
@@ -168,7 +243,6 @@ class DeviceManager:
             
             # Priority Handling
             if urgent:
-                # If urgent, we often want to clear the queue (e.g. Turn OFF should stop color updates)
                 if fn == self.device.turn_off:
                     # Clear all pending color/value updates when turning off
                     self._cmd_list = [cmd for cmd in self._cmd_list if cmd.get('conflate_key') is None]
@@ -195,7 +269,7 @@ class DeviceManager:
                 self._cmd_list = self._cmd_list[-50:]
                 self.logger.warning(f"Queue overflow! Dropped commands. New size: {len(self._cmd_list)}")
 
-            # Fire-and-forget for all high-freq conflated commands (including set_colour)
+            # Fire-and-forget for all high-freq conflated commands
             if conflate_key and 'nowait' not in kwargs:
                 kwargs['nowait'] = True
                 
@@ -206,18 +280,9 @@ class DeviceManager:
         try:
             self._notify_status(f"Connecting to {self.device_config['address']}...")
             
-            # Try with current local key first
-            self.device = tinytuya.BulbDevice(
-                dev_id=self.device_config['id'],
-                address=self.device_config['address'],
-                local_key=self.device_config['local_key']
-            )
-            
-            self.device.set_version(float(self.device_config['version']))
-            self.device.set_socketTimeout(5)
-            self.device.set_socketPersistent(True)
+            self.device = self._create_device()
 
-            # Test connection with retry (first attempt may timeout during session negotiation)
+            # Test connection with retry
             data = None
             for attempt in range(3):
                 data = self.device.status()
@@ -225,33 +290,27 @@ class DeviceManager:
                     break
                 self.logger.info(f"Connection attempt {attempt + 1} returned: {data}")
                 if attempt < 2:
-                    import time as _t
-                    _t.sleep(1)
+                    time.sleep(0.5)
 
             if 'Error' in str(data):
                 self._notify_status(f"Connection failed with current key, trying re-pairing...")
                 self.logger.warning("Current local key failed, attempting key refresh...")
                 
-                # Try to refresh the key by connecting with empty key
                 try:
                     self.device = tinytuya.BulbDevice(
                         dev_id=self.device_config['id'],
                         address=self.device_config['address'],
-                        local_key=""  # Empty key to trigger re-pairing
+                        local_key=""
                     )
-                    
                     self.device.set_version(float(self.device_config['version']))
                     self.device.set_socketPersistent(True)
                     
-                    # Test connection - this should generate a new key
                     data = self.device.status()
                     
                     if 'Error' not in str(data):
-                        # Update the local key in device config
                         new_key = self.device.local_key
                         self.device_config['local_key'] = new_key
                         
-                        # Save updated config
                         try:
                             import json
                             config_path = os.path.join(os.path.dirname(__file__), '..', 'lamp_config.json')
@@ -335,12 +394,11 @@ class DeviceManager:
 
     def reconnect(self) -> bool:
         """Attempt to disconnect and reconnect to the device"""
-        # Clear command queue to prevent stuck commands
         with self.queue_lock:
             self._cmd_list = []
                 
         self.disconnect()
-        time.sleep(0.5)  # Increased wait time for socket cleanup
+        time.sleep(0.2)
         return self.connect()
 
     def _parse_and_notify_status(self, data: Dict[str, Any]):
@@ -352,6 +410,9 @@ class DeviceManager:
             dps = data['dps']
             status_updates = {}
             
+            dp_power = self.data_points.get('power', '20')
+            if dp_power in dps:
+                status_updates['is_on'] = bool(dps[dp_power])
             if self.data_points.get('mode') in dps:
                 status_updates['mode'] = dps[self.data_points['mode']]
             if self.data_points.get('brightness') in dps:
@@ -372,11 +433,13 @@ class DeviceManager:
     
     def turn_on(self):
         """Turn the lamp on with high priority"""
-        self.send_command(self.device.turn_on, urgent=True)
+        power_dp = int(self.data_points.get('power', 20))
+        self.send_command(self.device.turn_on, switch=power_dp, urgent=True)
     
     def turn_off(self):
         """Turn the lamp off with high priority"""
-        self.send_command(self.device.turn_off, urgent=True)
+        power_dp = int(self.data_points.get('power', 20))
+        self.send_command(self.device.turn_off, switch=power_dp, urgent=True)
     
     def set_mode(self, mode: str):
         """Set the lamp mode"""
@@ -401,18 +464,15 @@ class DeviceManager:
         dp_mode = self.data_points.get('mode')
         dp_scene = self.data_points.get('scene', '25')
         if dp_mode and dp_scene:
-            # First set to scene mode
             self.send_command(self.device.set_value, dp_mode, 'scene')
-            # Then set the scene string
             self.send_command(self.device.set_value, dp_scene, scene_data)
             
     def set_white(self, brightness: int, temp: int):
         """Set white light with brightness and temperature (0-1000)"""
-        self.send_command(self.device.set_white, brightness, temp)
+        self.send_command(self.device.set_white, brightness, temp, urgent=True)
     
     def set_color(self, r: float, g: float, b: float):
         """Set RGB color (0-255 each)"""
-        # Ensure integers for safe transport
         ir, ig, ib = int(r), int(g), int(b)
         self.send_command(self.device.set_colour, ir, ig, ib)
     
@@ -428,12 +488,13 @@ class DeviceManager:
     def close(self):
         """Close device connection and cleanup"""
         self.running = False
+        with self.queue_lock:
+            self.queue_condition.notify_all()
         if self.device:
             try:
                 self.device.close()
             except Exception as e:
                 self.logger.error(f"Error closing device: {e}")
         
-        # Wait for worker thread to finish
         if self.worker_thread.is_alive():
             self.worker_thread.join(timeout=1.0)

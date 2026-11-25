@@ -82,15 +82,26 @@ class WhiteLightTab(BaseTab):
 
     def on_brightness_change(self, event):
         """Handle brightness change"""
+        self._ensure_white_mode()
         self.device_manager.set_brightness(int(self.brightness_var.get()))
 
     def on_temp_change(self, event):
         """Handle temperature change"""
+        self._ensure_white_mode()
         self.device_manager.set_temperature(int(self.temp_var.get()))
 
     def apply_preset(self, temp: int, bright: int):
         """Apply a quick preset"""
         self.temp_var.set(temp)
         self.brightness_var.set(bright)
+        self._ensure_white_mode()
         self.device_manager.set_temperature(temp)
         self.device_manager.set_brightness(bright)
+
+    def _ensure_white_mode(self):
+        """Brightness/temperature only have a visible effect while the lamp is in
+        white mode — switch it over if the lamp is currently showing a color/scene."""
+        mode_var = getattr(self.controller, 'mode_var', None)
+        if mode_var is not None and mode_var.get() != 'white':
+            mode_var.set('white')
+            self.device_manager.set_mode('white')

@@ -5,10 +5,16 @@ import threading
 import time
 import colorsys
 import logging
+import importlib.util
 from typing import List, Optional, Callable
 from queue import Queue
-from ambilight_processor import AmbilightProcessor, AMBILIGHT_AVAILABLE
-from smart_ambient_processor import SmartAmbientProcessor
+
+# Cheap existence check — does NOT import numpy/cv2/mss, so constructing an
+# EffectsEngine that never touches ambilight stays fast (see _get_ambilight_processor).
+AMBILIGHT_AVAILABLE = (
+    importlib.util.find_spec('mss') is not None
+    and importlib.util.find_spec('cv2') is not None
+)
 
 class EffectsEngine:
     """Manages visual effects for the smart lamp"""
@@ -27,9 +33,12 @@ class EffectsEngine:
         self.smart_ambient_running = False
         self.last_hsv = (0.0, 1.0, 1.0)
         
-        # Components
-        self.ambilight_processor = AmbilightProcessor() if AMBILIGHT_AVAILABLE else None
-        self.smart_ambient_processor = SmartAmbientProcessor()
+        # Components — constructed lazily on first use (see _get_ambilight_processor /
+        # _get_smart_ambient_processor) so importing/using EffectsEngine for effects
+        # that don't need screen capture (rainbow, strobe, blinker, static color)
+        # never pays the numpy/opencv/mss/PIL import cost.
+        self.ambilight_processor = None
+        self.smart_ambient_processor = None
         self.smart_send_rate_limit = 0.0  # seconds; 0 = unlimited
         self._smart_last_send_ts = 0.0
         
@@ -591,12 +600,26 @@ class EffectsEngine:
                 self.logger.error(f"White strobe effect error: {e}")
                 time.sleep(1.0)
     
+    def _get_ambilight_processor(self):
+        """Lazily import and construct the ambilight processor on first use"""
+        if self.ambilight_processor is None and AMBILIGHT_AVAILABLE:
+            from ambilight_processor import AmbilightProcessor
+            self.ambilight_processor = AmbilightProcessor()
+        return self.ambilight_processor
+
+    def _get_smart_ambient_processor(self):
+        """Lazily import and construct the smart ambient processor on first use"""
+        if self.smart_ambient_processor is None:
+            from smart_ambient_processor import SmartAmbientProcessor
+            self.smart_ambient_processor = SmartAmbientProcessor()
+        return self.smart_ambient_processor
+
     def start_ambilight_effect(self):
         """Start Ambilight (Screen Sync) effect"""
-        if not AMBILIGHT_AVAILABLE or self.ambilight_processor is None:
+        if not AMBILIGHT_AVAILABLE or self._get_ambilight_processor() is None:
             self.logger.error("Ambilight not available")
             return
-            
+
         if self.ambilight_running:
             return
             
@@ -663,8 +686,8 @@ class EffectsEngine:
         
         # Stop other effects first
         self.stop_all_effects()
-        
-        success = self.smart_ambient_processor.start(
+
+        success = self._get_smart_ambient_processor().start(
             color_callback=self._on_smart_ambient_color,
             status_callback=self._on_smart_ambient_status
         )

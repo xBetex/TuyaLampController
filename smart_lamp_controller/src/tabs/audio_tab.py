@@ -89,6 +89,12 @@ class AudioTab(BaseTab):
         self.controller.beat_sensitivity = self.beat_sensitivity
         self.controller.bpm_label = self.bpm_label
 
+        # Apply sensitivity/viz changes live while music mode is running
+        try:
+            self.beat_sensitivity.trace_add("write", lambda *_: self.on_sensitivity_change())
+        except Exception:
+            pass
+
     def _setup_visualization(self):
         """Setup audio visualization"""
         viz_frame = self.create_labeled_frame("Audio Level Visualization")
@@ -142,6 +148,18 @@ class AudioTab(BaseTab):
         self.controller.viz_gain_var = self.viz_gain_var
         self.controller.viz_bars_var = self.viz_bars_var
         self.controller.sens_label_var = self.sens_label_var
+
+        # Redraw immediately with current levels when viz settings change
+        try:
+            for var in (self.viz_gain_var, self.viz_bars_var, self.viz_mode_var):
+                var.trace_add(
+                    "write",
+                    lambda *_: self.update_audio_visualization(
+                        getattr(self.controller.audio_processor, 'audio_levels', [])
+                    )
+                )
+        except Exception:
+            pass
 
     def _setup_device_selection(self):
         """Setup audio device selection"""
@@ -251,3 +269,104 @@ class AudioTab(BaseTab):
                 self.effects_engine.start_audio_effect()
                 self.mic_btn.config(text="Stop Music Sync")
                 self.controller._reset_effect_buttons('music')
+
+    def on_sensitivity_change(self):
+        """Apply sensitivity changes live to effects engine while music sync runs"""
+        audio_processor = self.controller.audio_processor
+        if AUDIO_AVAILABLE and audio_processor.mic_running:
+            brightness = 1000
+            if hasattr(self.controller, 'color_bright_var'):
+                brightness = int(self.controller.color_bright_var.get())
+            self.effects_engine.set_audio_parameters(
+                mode=self.audio_mode.get(),
+                sensitivity=self.beat_sensitivity.get(),
+                brightness=brightness
+            )
+
+    def update_bpm_display(self, bpm):
+        """Update BPM display (called from a background thread)"""
+        self.root.after(0, self._update_bpm_display_main_thread, bpm)
+
+    def _update_bpm_display_main_thread(self, bpm):
+        """Update BPM display on the main thread"""
+        self.bpm_label.config(text=f"BPM: {bpm}")
+
+    def update_audio_visualization(self, levels):
+        """Update audio level visualization (called from a background thread)"""
+        # Throttle at the source to ~25 FPS to avoid flooding the UI queue
+        now = time.monotonic()
+        if now - getattr(self, '_last_viz_callback_time', 0) < 0.04:
+            return
+        self._last_viz_callback_time = now
+        self.root.after(0, self._update_audio_visualization_main_thread, levels)
+
+    def _update_audio_visualization_main_thread(self, levels):
+        """Draw the audio level bars on the main thread"""
+        c = self.audio_canvas
+        c.delete("all")
+        width = c.winfo_width() or 400
+        height = c.winfo_height() or 80
+
+        mode = self.viz_mode_var.get()
+        if mode == 'spectrum':
+            src = getattr(self.controller.audio_processor, 'viz_spectrum', [])
+        else:
+            src = levels
+
+        src_len = len(src)
+        if src_len == 0:
+            return
+
+        try:
+            desired_bars = max(10, min(80, int(self.viz_bars_var.get())))
+        except Exception:
+            desired_bars = src_len
+
+        # Resample levels to desired bar count via linear interpolation
+        if desired_bars != src_len and desired_bars > 1 and src_len > 1:
+            resampled = []
+            for i in range(desired_bars):
+                pos = i * (src_len - 1) / (desired_bars - 1)
+                j = int(pos)
+                frac = pos - j
+                if j + 1 < src_len:
+                    val = src[j] * (1 - frac) + src[j + 1] * frac
+                else:
+                    val = src[j]
+                resampled.append(val)
+            src = resampled
+        num_bars = len(src)
+        bar_width = width / num_bars
+
+        try:
+            vis_gain = float(self.viz_gain_var.get())
+        except Exception:
+            vis_gain = 2.0
+
+        # Per-bar peak hold with decay
+        if not hasattr(self, '_bar_peaks') or len(self._bar_peaks) != num_bars:
+            self._bar_peaks = [0.0] * num_bars
+
+        decay = 0.04
+        min_visible = 2
+        for i, level in enumerate(src):
+            lvl = min(1.0, max(0.0, float(level) * vis_gain))
+            x1, x2 = i * bar_width, (i + 1) * bar_width - 2
+            bar_height = max(min_visible, int(lvl * height)) if lvl > 0 else 0
+            y1, y2 = height - bar_height, height
+
+            color = "#ff0000" if lvl > 0.7 else "#ffff00" if lvl > 0.4 else "#00ff00"
+            if bar_height > 0:
+                c.create_rectangle(x1, y1, x2, y2, fill=color, outline="")
+
+            self._bar_peaks[i] = max(self._bar_peaks[i] - decay, lvl)
+            peak_y = int(height - self._bar_peaks[i] * height)
+            if 0 <= peak_y < height:
+                c.create_rectangle(x1, peak_y, x2, peak_y + 2, fill="#ff66aa", outline="")
+
+        try:
+            s = float(self.beat_sensitivity.get())
+        except Exception:
+            s = 2.5
+        label = "Low" if s < 2 else "Medium" if s < 4.5 else "High" if s < 6.5 else "Extreme"
+        self.sens_label_var.set(f"Sensitivity: {label}")

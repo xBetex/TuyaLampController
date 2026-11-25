@@ -18,6 +18,16 @@ run.bat
 # Run the main GUI application
 python smart_lamp_controller/main.py
 
+# Run fast mode (white/color/effects, no audio/ambilight)
+python smart_lamp_controller/main_fast.py
+
+# Run taskbar tray background mode (starts minimized, 0% CPU, instant control)
+python smart_lamp_controller/main_tray.py
+start_tray.vbs
+
+# Run minimal mode (power + white light + color only — fastest to open)
+python smart_lamp_controller/main_minimal.py
+
 # Run the screen color analyzer (standalone ambilight tuning tool)
 python screen_color_analyzer.py
 
@@ -27,8 +37,11 @@ pytest smart_lamp_controller/tests/
 # Run a single test file
 pytest smart_lamp_controller/tests/test_smart_ambient.py -v
 
-# Pair a new lamp device
+# Pair a new lamp device (local, device must be in pairing mode)
 python smart_lamp_controller/scripts/pair_lamp.py
+
+# Fetch local_key for the configured lamp via Tuya Cloud API (needs IoT Core credentials in tinytuya.json)
+python smart_lamp_controller/scripts/get_local_key.py
 
 # Build Windows executable
 python smart_lamp_controller/scripts/build.py
@@ -40,15 +53,20 @@ The project is the organized `smart_lamp_controller/` package, plus one standalo
 
 ### Key Modules (smart_lamp_controller/)
 
-- **`main.py`** — Entry point, wires everything together
+- **`main.py`** — Entry point, wires everything together (full app: white, color, effects, music sync, ambilight)
+- **`main_fast.py`** / **`src/simple_lamp_controller.py`** — Fast-start entry point: white, color, and effects tabs only, no `AudioProcessor`
+- **`main_minimal.py`** / **`src/minimal_lamp_controller.py`** — Bare minimum: power, white light, and color only, no effects tab
+- **`src/settings_dialog.py`** — Shared "Device Settings" dialog (IP + local_key, with a show/hide toggle) used by all three entry points — this is how you update local_key from within the app instead of editing `lamp_config.json` or re-running a pairing script
+- All three entry points share a loopback single-instance lock (port 47821) so they can't run simultaneously and fight over the lamp connection
+- **Why fast/minimal are actually fast**: `core/__init__.py` and `tabs/__init__.py` don't eagerly import every submodule — `AmbilightTab`/`AudioTab` are resolved lazily (PEP 562 module `__getattr__`), and `EffectsEngine` only constructs its `AmbilightProcessor`/`SmartAmbientProcessor` on first actual use. This keeps numpy/opencv/mss/PIL/pyaudio out of `sys.modules` entirely for modes that never touch ambilight or audio. Don't add a top-level `from .ambilight_tab import AmbilightTab` (or similar heavy import) back into either `__init__.py` — it silently reintroduces the startup delay for every mode.
 - **`core/device_manager.py`** — Thread-safe Tuya device communication (see patterns below)
 - **`core/effects_engine.py`** — Orchestrates effects, manages effect lifecycle
 - **`core/effects/`** — Effect classes using template pattern (`BaseEffect` → `_loop()`)
 - **`core/ambilight_processor.py`** — Screen capture with color change detection (3% RGB threshold, 12 FPS cap)
 - **`core/smart_ambient_processor.py`** — Intelligent color selection with scoring/transparency
 - **`core/audio_processor.py`** — Audio analysis (RMS, beat detection, frequency bands)
-- **`src/improved_lamp_controller.py`** — Main tkinter GUI
-- **`src/tabs/`** — Modular UI tabs inheriting from `BaseTab`
+- **`src/improved_lamp_controller.py`** — Main window (`LampControllerUI`): status bar, power controls, live preview, settings dialog, connection handling. Composes the tabs below.
+- **`src/tabs/`** — One file per feature tab (white light, static color, effects, music sync, ambilight), each inheriting from `BaseTab`
 - **`src/api_server.py`** — REST API using stdlib `http.server` (no Flask/FastAPI)
 - **`utils/config.py`** — JSON config with dot-notation access (`config.get('device.address')`)
 
