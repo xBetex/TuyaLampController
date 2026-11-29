@@ -4,6 +4,7 @@ This is a native Android application built with Kotlin and Jetpack Compose to co
 
 ## Features
 - **Connect/Status**: Manage connection to the lamp (Base URL persistence).
+- **API Authentication**: Send the desktop controller's bearer token with every API request.
 - **White Light**: Control brightness and temperature (warm/cool).
 - **Static Color**: RGB sliders to set specific colors.
 - **Effects**: Start and stop the Rainbow effect with speed control.
@@ -20,7 +21,8 @@ This is a native Android application built with Kotlin and Jetpack Compose to co
     - Android Studio should automatically sync Gradle and generate the necessary wrapper files if they are missing.
 
 2.  **Verify Configuration**:
-    - The app is configured to allow cleartext traffic (HTTP) to `192.168.15.7`. If your lamp is on a different IP, you can change it in the app's Connect screen.
+    - Start the desktop controller and open its Device Settings. Copy the masked **Android API Token** into the app's Connect screen.
+    - Enter the desktop PC's local IP and port `8765` as the Base URL (for example, `http://192.168.15.2:8765`).
     - If you are running the server on your PC and testing on the Android Emulator, use `http://10.0.2.2:8765`.
 
 3.  **Run the App**:
@@ -38,6 +40,8 @@ To build a release APK:
 
 ## Troubleshooting
 - **Connection Failed**: Ensure your phone is on the same Wi-Fi network as the computer/lamp server.
+- **Unauthorized**: Copy the current API token again from Device Settings on the desktop controller.
+- **Security**: The API is intended for a trusted LAN only. Keep the Windows Firewall rule limited to your phone and do not forward port 8765 from your router.
 - **Cleartext Error**: If you change the IP to something not covered in `network_security_config.xml`, you might get a cleartext error. The config currently allows `192.168.15.7` and `10.0.2.2`. For other IPs, you may need to update `app/src/main/res/xml/network_security_config.xml`.
 
 ## Project Structure

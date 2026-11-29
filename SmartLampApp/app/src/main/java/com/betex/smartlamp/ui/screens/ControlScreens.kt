@@ -35,7 +35,7 @@ fun WhiteScreen(viewModel: MainViewModel) {
             value = brightness,
             onValueChange = { brightness = it },
             onValueChangeFinished = { 
-                viewModel.setWhite((brightness * 1000).toInt(), (temperature * 100).toInt())
+                viewModel.setWhite((brightness * 1000).toInt(), (temperature * 1000).toInt())
                 viewModel.setMode("white")
             },
             modifier = Modifier.fillMaxWidth()
@@ -48,7 +48,7 @@ fun WhiteScreen(viewModel: MainViewModel) {
             value = temperature,
             onValueChange = { temperature = it },
             onValueChangeFinished = { 
-                viewModel.setWhite((brightness * 1000).toInt(), (temperature * 100).toInt())
+                viewModel.setWhite((brightness * 1000).toInt(), (temperature * 1000).toInt())
                 viewModel.setMode("white")
             },
             modifier = Modifier.fillMaxWidth()
@@ -58,7 +58,7 @@ fun WhiteScreen(viewModel: MainViewModel) {
         Button(
             onClick = { 
                  viewModel.setMode("white")
-                 viewModel.setWhite((brightness * 1000).toInt(), (temperature * 100).toInt())
+                 viewModel.setWhite((brightness * 1000).toInt(), (temperature * 1000).toInt())
             },
             modifier = Modifier.fillMaxWidth()
         ) {

@@ -3,9 +3,9 @@ Minimal LAN REST API for Smart Lamp Controller (no music sync).
 Uses Python stdlib http.server to avoid external dependencies.
 """
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import hmac
 import json
 import threading
-from typing import Tuple
 
 # Types are duck-typed; we expect device_manager and effects_engine
 
@@ -19,13 +19,14 @@ class LampApiHandler(BaseHTTPRequestHandler):
     device_manager = None
     effects_engine = None
     ui_callback = None
+    api_token = None
 
     def _send(self, code: int, payload: dict):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -34,9 +35,19 @@ class LampApiHandler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.end_headers()
+
+    def _is_authorized(self) -> bool:
+        expected = f"Bearer {LampApiHandler.api_token}".encode("utf-8")
+        provided = self.headers.get("Authorization", "").encode("utf-8")
+        if hmac.compare_digest(provided, expected):
+            return True
+
+        code, payload = _bad("Unauthorized", 401)
+        self._send(code, payload)
+        return False
 
     def _read_json(self):
         length = int(self.headers.get("Content-Length", 0) or 0)
@@ -49,6 +60,8 @@ class LampApiHandler(BaseHTTPRequestHandler):
             return {}
 
     def do_GET(self):
+        if not self._is_authorized():
+            return
         try:
             if self.path == "/status":
                 connected = bool(self.device_manager.is_connected)
@@ -65,6 +78,8 @@ class LampApiHandler(BaseHTTPRequestHandler):
             self._send(code, payload)
 
     def do_POST(self):
+        if not self._is_authorized():
+            return
         try:
             body = self._read_json()
             route = self.path
@@ -307,10 +322,21 @@ class LampApiHandler(BaseHTTPRequestHandler):
             self._send(code, payload)
 
 
-def start_api_server(device_manager, effects_engine, host: str = "0.0.0.0", port: int = 8765, ui_callback=None):
+def start_api_server(
+    device_manager,
+    effects_engine,
+    api_token: str,
+    host: str = "0.0.0.0",
+    port: int = 8765,
+    ui_callback=None,
+):
+    if not isinstance(api_token, str) or len(api_token) < 32:
+        raise ValueError("API token must be a string of at least 32 characters.")
+
     LampApiHandler.device_manager = device_manager
     LampApiHandler.effects_engine = effects_engine
     LampApiHandler.ui_callback = ui_callback
+    LampApiHandler.api_token = api_token
     httpd = HTTPServer((host, port), LampApiHandler)
 
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)

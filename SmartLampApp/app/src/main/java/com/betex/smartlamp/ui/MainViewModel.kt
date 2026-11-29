@@ -21,7 +21,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             val url = prefs.baseUrl.first()
-            _uiState.value = _uiState.value.copy(baseUrl = url)
+            val apiToken = prefs.apiToken.first()
+            _uiState.value = _uiState.value.copy(baseUrl = url, apiToken = apiToken)
             checkConnection()
         }
     }
@@ -33,10 +34,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun getApi() = RetrofitInstance.getApi(_uiState.value.baseUrl)
+    fun updateApiToken(token: String) {
+        val normalizedToken = token.trim()
+        _uiState.value = _uiState.value.copy(apiToken = normalizedToken)
+        viewModelScope.launch {
+            prefs.saveApiToken(normalizedToken)
+        }
+    }
+
+    private fun getApi() = RetrofitInstance.getApi(
+        _uiState.value.baseUrl,
+        _uiState.value.apiToken
+    )
 
     fun checkConnection() {
         viewModelScope.launch {
+            if (_uiState.value.apiToken.isBlank()) {
+                _uiState.value = _uiState.value.copy(
+                    isConnected = false,
+                    isLoading = false,
+                    error = "Enter the API token from the PC's Device Settings."
+                )
+                return@launch
+            }
             try {
                 _uiState.value = _uiState.value.copy(isLoading = true)
                 val response = getApi().getStatus()
@@ -44,7 +64,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val connected = response.body()?.data?.connected == true
                     _uiState.value = _uiState.value.copy(isConnected = connected, isLoading = false)
                 } else {
-                    _uiState.value = _uiState.value.copy(isConnected = false, isLoading = false, error = "Status check failed")
+                    val error = if (response.code() == 401) {
+                        "Unauthorized. Check the API token."
+                    } else {
+                        "Status check failed"
+                    }
+                    _uiState.value = _uiState.value.copy(isConnected = false, isLoading = false, error = error)
                 }
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(isConnected = false, isLoading = false, error = e.localizedMessage)
@@ -90,6 +115,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun <T> performAction(action: suspend () -> retrofit2.Response<ApiResponse<T>>) {
         viewModelScope.launch {
+            if (_uiState.value.apiToken.isBlank()) {
+                _uiState.value = _uiState.value.copy(
+                    error = "Enter the API token from the PC's Device Settings."
+                )
+                return@launch
+            }
             try {
                 // _uiState.value = _uiState.value.copy(isLoading = true) // Optional: don't block UI for every slider move
                 val response = action()
@@ -99,7 +130,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                      // If it was connect/disconnect, update status?
                      // Ideally we re-fetch status or trust response
                 } else {
-                    _uiState.value = _uiState.value.copy(error = response.body()?.error ?: "Request failed")
+                    val error = if (response.code() == 401) {
+                        "Unauthorized. Check the API token."
+                    } else {
+                        response.body()?.error ?: "Request failed"
+                    }
+                    _uiState.value = _uiState.value.copy(error = error)
                 }
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(error = e.localizedMessage)
@@ -116,6 +152,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 data class UiState(
     val baseUrl: String = "",
+    val apiToken: String = "",
     val isConnected: Boolean = false,
     val isLoading: Boolean = false,
     val error: String? = null

@@ -50,11 +50,37 @@ def open_settings_dialog(controller):
         command=lambda: key_entry.config(show="" if show_key_var.get() else "*")
     ).grid(row=4, column=0, sticky=tk.W, pady=(4, 0))
 
+    help_row = 5
+    if hasattr(controller, "api_token"):
+        ttk.Label(frame, text="Android API Token:").grid(
+            row=6, column=0, sticky=tk.W, pady=(12, 6)
+        )
+        token_var = tk.StringVar(value=controller.api_token)
+        token_entry = ttk.Entry(frame, textvariable=token_var, width=32, show="*")
+        token_entry.grid(row=7, column=0, sticky=tk.W + tk.E)
+
+        show_token_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            frame, text="Show token", variable=show_token_var,
+            command=lambda: token_entry.config(show="" if show_token_var.get() else "*")
+        ).grid(row=8, column=0, sticky=tk.W, pady=(4, 0))
+
+        def copy_token():
+            win.clipboard_clear()
+            win.clipboard_append(token_var.get())
+            win.update_idletasks()
+            messagebox.showinfo("Copied", "API token copied to clipboard.", parent=win)
+
+        ttk.Button(frame, text="Copy API Token", command=copy_token).grid(
+            row=9, column=0, sticky=tk.W, pady=(4, 0)
+        )
+        help_row = 10
+
     ttk.Label(
         frame,
         text="Paste a new local_key here if it changed on Tuya's side\n"
              "(e.g. after fetching it again via the Cloud API)."
-    ).grid(row=5, column=0, sticky=tk.W, pady=(10, 12))
+    ).grid(row=help_row, column=0, sticky=tk.W, pady=(10, 12))
 
     def save(reconnect):
         ip_value = ip_var.get().strip()
@@ -88,7 +114,7 @@ def open_settings_dialog(controller):
             controller.on_reconnect()
 
     btn_frame = ttk.Frame(frame)
-    btn_frame.grid(row=6, column=0, sticky=tk.E)
+    btn_frame.grid(row=help_row + 1, column=0, sticky=tk.E)
     ttk.Button(btn_frame, text="Cancel", command=win.destroy).pack(side=tk.RIGHT, padx=(0, 8))
     ttk.Button(btn_frame, text="Save", command=lambda: save(False)).pack(side=tk.RIGHT, padx=(0, 8))
     ttk.Button(btn_frame, text="Save + Reconnect", command=lambda: save(True)).pack(side=tk.RIGHT)

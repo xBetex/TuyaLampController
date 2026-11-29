@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.betex.smartlamp.ui.MainViewModel
 
@@ -30,6 +31,18 @@ fun ConnectScreen(
             value = state.baseUrl,
             onValueChange = { viewModel.updateBaseUrl(it) },
             label = { Text("Base URL (e.g. http://192.168.1.5:8765)") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = state.apiToken,
+            onValueChange = { viewModel.updateApiToken(it) },
+            label = { Text("API token") },
+            supportingText = { Text("Copy this from Device Settings on the PC.") },
+            visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )

@@ -102,7 +102,9 @@ The app degrades gracefully — audio and ambilight features are simply disabled
 
 ## REST API
 
-Runs on port **8765**. All endpoints are POST except status.
+Runs on port **8765** and requires an `Authorization: Bearer <token>` header for all GET and POST requests. On first launch the controller generates a strong token and saves it in `smart_lamp_controller/lamp_config.json`. Open Device Settings in the desktop app and use **Copy API Token** to enter it in the Android app.
+
+Keep the API on a trusted local network. Do not expose port 8765 to the internet or configure router port forwarding. For phone-only access, restrict the Windows Firewall rule to the phone's reserved Wi-Fi IP address.
 
 | Method | Endpoint | Body |
 |--------|----------|------|

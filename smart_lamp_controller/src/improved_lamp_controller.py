@@ -49,6 +49,7 @@ class LampControllerUI:
 
         # Initialize configuration
         self.config = Config()
+        self.api_token = self.config.get_or_create_api_token()
 
         # Setup logging
         setup_logging(
@@ -76,7 +77,11 @@ class LampControllerUI:
 
         # Start LAN REST API (no music sync) for Android/remote control
         try:
-            self.api_httpd, self.api_thread = start_api_server(self.device_manager, self.effects_engine)
+            self.api_httpd, self.api_thread = start_api_server(
+                self.device_manager,
+                self.effects_engine,
+                api_token=self.api_token,
+            )
             self.logger.info("LAN API started on 0.0.0.0:8765")
         except Exception as e:
             self.logger.error(f"Failed to start LAN API: {e}")

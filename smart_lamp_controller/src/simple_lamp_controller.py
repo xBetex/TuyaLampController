@@ -50,6 +50,7 @@ class SimpleLampControllerUI:
         self.logger = get_logger(__name__)
 
         self.config = Config()
+        self.api_token = self.config.get_or_create_api_token()
         setup_logging(log_level="INFO", log_file="logs/lamp_controller.log")
 
         self.device_manager = DeviceManager(
@@ -67,6 +68,7 @@ class SimpleLampControllerUI:
             self.api_httpd, self.api_thread = start_api_server(
                 self.device_manager,
                 self.effects_engine,
+                api_token=self.api_token,
                 ui_callback=self._handle_api_ui_command
             )
             self.logger.info("LAN API started on 0.0.0.0:8765")

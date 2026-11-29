@@ -1,8 +1,10 @@
 """
 Configuration management for Smart Lamp Controller
 """
+import copy
 import json
 import os
+import secrets
 from pathlib import Path
 from typing import Dict, Any, Optional
 
@@ -32,6 +34,9 @@ class Config:
             "rainbow_speed": 50,
             "default_brightness": 500,
             "default_temperature": 500
+        },
+        "api": {
+            "token": ""
         },
         "data_points": {
             "power": "20",
@@ -68,11 +73,11 @@ class Config:
             except (json.JSONDecodeError, IOError) as e:
                 print(f"Error loading config: {e}. Using defaults.")
         
-        return self.DEFAULT_CONFIG.copy()
+        return copy.deepcopy(self.DEFAULT_CONFIG)
     
     def _merge_configs(self, default: Dict, loaded: Dict) -> Dict:
         """Recursively merge loaded config with defaults"""
-        result = default.copy()
+        result = copy.deepcopy(default)
         for key, value in loaded.items():
             if key in result and isinstance(result[key], dict) and isinstance(value, dict):
                 result[key] = self._merge_configs(result[key], value)
@@ -90,6 +95,20 @@ class Config:
         except IOError as e:
             print(f"Error saving config: {e}")
             return False
+
+    def get_or_create_api_token(self) -> str:
+        """Return the persisted API token, creating a strong token when absent."""
+        token = self.get("api.token")
+        if token:
+            if not isinstance(token, str) or len(token) < 32:
+                raise ValueError("API token must be a string of at least 32 characters.")
+            return token
+
+        token = secrets.token_urlsafe(32)
+        self.set("api.token", token)
+        if not self.save():
+            raise OSError("Unable to persist the API token in the lamp configuration.")
+        return token
     
     def get(self, key_path: str, default=None):
         """Get configuration value using dot notation (e.g., 'device.name')"""
