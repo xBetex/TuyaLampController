@@ -1,12 +1,20 @@
 package com.betex.smartlamp.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.betex.smartlamp.ui.MainViewModel
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 
 @Composable
 fun ConnectScreen(
@@ -14,7 +22,51 @@ fun ConnectScreen(
     onNavigateToControls: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
-    
+    val context = LocalContext.current
+    var scanError by remember { mutableStateOf<String?>(null) }
+
+    val qrLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        if (result.contents != null) {
+            scanError = if (viewModel.applyPairingPayload(result.contents)) {
+                null
+            } else {
+                "That QR code isn't a valid pairing code from the PC's Device Settings."
+            }
+        }
+    }
+
+    fun launchScan() {
+        qrLauncher.launch(
+            ScanOptions().apply {
+                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                setPrompt("Scan the QR code from the PC's Device Settings")
+                setBeepEnabled(false)
+                setOrientationLocked(true)
+            }
+        )
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchScan()
+        } else {
+            scanError = "Camera permission is required to scan the QR code."
+        }
+    }
+
+    fun startScan() {
+        val hasPermission = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasPermission) {
+            launchScan()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -46,7 +98,25 @@ fun ConnectScreen(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
-        
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedButton(
+            onClick = { startScan() },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Scan QR Code")
+        }
+
+        if (scanError != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = scanError ?: "",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+
         Spacer(modifier = Modifier.height(24.dp))
         
         Row(

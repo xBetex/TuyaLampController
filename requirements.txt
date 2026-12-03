@@ -16,6 +16,9 @@ screeninfo>=0.8.0
 # GUI (tkinter comes with Python)
 # tkinter - built-in with Python
 
+# QR code pairing for the Android app (optional - Device Settings "Show QR Code")
+qrcode>=7.4.2
+
 # Development and testing (optional)
 pytest>=6.0.0
 pytest-asyncio>=0.18.0

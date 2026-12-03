@@ -6,8 +6,22 @@ save/validate logic live in exactly one place.
 """
 
 import ipaddress
+import json
+import socket
 import tkinter as tk
 from tkinter import ttk, messagebox
+
+
+def _get_lan_ip() -> str:
+    """Best-effort guess at this machine's LAN IP (the one the phone can reach)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("8.8.8.8", 80))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
 
 
 def open_settings_dialog(controller):
@@ -71,8 +85,49 @@ def open_settings_dialog(controller):
             win.update_idletasks()
             messagebox.showinfo("Copied", "API token copied to clipboard.", parent=win)
 
-        ttk.Button(frame, text="Copy API Token", command=copy_token).grid(
-            row=9, column=0, sticky=tk.W, pady=(4, 0)
+        def show_qr_code():
+            try:
+                import qrcode
+                from PIL import ImageTk
+            except ImportError:
+                messagebox.showerror(
+                    "Missing dependency",
+                    "QR pairing needs the 'qrcode' and 'Pillow' packages.\n"
+                    "Install with: pip install qrcode[pil]",
+                    parent=win,
+                )
+                return
+
+            base_url = f"http://{_get_lan_ip()}:8765"
+            payload = json.dumps({"url": base_url, "token": token_var.get()})
+            image = qrcode.make(payload).resize((300, 300))
+
+            qr_win = tk.Toplevel(win)
+            qr_win.title("Scan with Android App")
+            qr_win.transient(win)
+            qr_win.resizable(False, False)
+
+            photo = ImageTk.PhotoImage(image)
+            qr_label = ttk.Label(qr_win, image=photo)
+            qr_label.image = photo  # keep a reference so it isn't garbage-collected
+            qr_label.pack(padx=20, pady=(20, 10))
+
+            ttk.Label(qr_win, text=base_url, font=("Consolas", 9)).pack(pady=(0, 4))
+            ttk.Label(
+                qr_win,
+                text="Open the app, tap Scan QR Code on the Connect screen,\n"
+                     "and point the camera at this code.",
+                justify=tk.CENTER,
+            ).pack(pady=(0, 12))
+            ttk.Button(qr_win, text="Close", command=qr_win.destroy).pack(pady=(0, 12))
+
+        token_btn_frame = ttk.Frame(frame)
+        token_btn_frame.grid(row=9, column=0, sticky=tk.W, pady=(4, 0))
+        ttk.Button(token_btn_frame, text="Copy API Token", command=copy_token).pack(
+            side=tk.LEFT
+        )
+        ttk.Button(token_btn_frame, text="Show QR Code", command=show_qr_code).pack(
+            side=tk.LEFT, padx=(8, 0)
         )
         help_row = 10
 

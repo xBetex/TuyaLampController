@@ -42,6 +42,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Applies the `{"url": "...", "token": "..."}` payload encoded in the QR code
+     * shown by the PC's Device Settings dialog. Returns false if [raw] isn't that shape.
+     */
+    fun applyPairingPayload(raw: String): Boolean {
+        return try {
+            val json = org.json.JSONObject(raw)
+            val url = json.getString("url").trim()
+            val token = json.getString("token").trim()
+            if (url.isBlank() || token.isBlank()) return false
+            updateBaseUrl(url)
+            updateApiToken(token)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     private fun getApi() = RetrofitInstance.getApi(
         _uiState.value.baseUrl,
         _uiState.value.apiToken
