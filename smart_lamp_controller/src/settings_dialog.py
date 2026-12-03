@@ -12,8 +12,35 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 
+def _private_ip_rank(ip: str) -> int:
+    """Lower is more likely to be the home/office LAN (vs. a VPN tunnel)."""
+    if ip.startswith("192.168."):
+        return 0
+    parts = ip.split(".")
+    if ip.startswith("172.") and len(parts) == 4 and parts[1].isdigit() and 16 <= int(parts[1]) <= 31:
+        return 1
+    if ip.startswith("10."):
+        return 2
+    return 3
+
+
 def _get_lan_ip() -> str:
-    """Best-effort guess at this machine's LAN IP (the one the phone can reach)."""
+    """Best-effort guess at this machine's LAN IP (the one the phone can reach).
+
+    Prefers an address in a private LAN range over whatever interface
+    currently owns the default route: a VPN client (NordVPN, Tailscale, a
+    corporate VPN, etc.) commonly grabs the default route with its own
+    tunnel address, which the phone can't reach.
+    """
+    try:
+        candidates = socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        candidates = []
+
+    private = [ip for ip in candidates if _private_ip_rank(ip) < 3]
+    if private:
+        return min(private, key=_private_ip_rank)
+
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("8.8.8.8", 80))
