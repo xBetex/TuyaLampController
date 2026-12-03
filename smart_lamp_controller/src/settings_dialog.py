@@ -134,9 +134,27 @@ def open_settings_dialog(controller):
             qr_win.transient(win)
             qr_win.resizable(False, False)
 
-            photo = ImageTk.PhotoImage(image)
-            qr_label = ttk.Label(qr_win, image=photo)
-            qr_label.image = photo  # keep a reference so it isn't garbage-collected
+            # Tying the image to qr_win (instead of the implicit default root)
+            # and keeping the reference before building the Label guards
+            # against a rare Tcl race ("image ... doesn't exist") that can
+            # happen if something else in the app touches a Tk image at the
+            # same moment; retrying once is enough to recover from it.
+            qr_label = None
+            for attempt in range(2):
+                try:
+                    photo = ImageTk.PhotoImage(image, master=qr_win)
+                    qr_win.photo = photo  # keep a reference so it isn't garbage-collected
+                    qr_label = ttk.Label(qr_win, image=photo)
+                    break
+                except tk.TclError:
+                    if attempt == 1:
+                        qr_win.destroy()
+                        messagebox.showerror(
+                            "QR Code Error",
+                            "Could not render the QR code image. Please try again.",
+                            parent=win,
+                        )
+                        return
             qr_label.pack(padx=20, pady=(20, 10))
 
             ttk.Label(qr_win, text=base_url, font=("Consolas", 9)).pack(pady=(0, 4))
