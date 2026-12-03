@@ -2,7 +2,7 @@
 Minimal LAN REST API for Smart Lamp Controller (no music sync).
 Uses Python stdlib http.server to avoid external dependencies.
 """
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
 import json
 import threading
@@ -337,7 +337,7 @@ def start_api_server(
     LampApiHandler.effects_engine = effects_engine
     LampApiHandler.ui_callback = ui_callback
     LampApiHandler.api_token = api_token
-    httpd = HTTPServer((host, port), LampApiHandler)
+    httpd = ThreadingHTTPServer((host, port), LampApiHandler)
 
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()

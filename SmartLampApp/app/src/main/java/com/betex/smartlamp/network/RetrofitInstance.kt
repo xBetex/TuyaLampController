@@ -2,6 +2,7 @@ package com.betex.smartlamp.network
 
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import java.util.concurrent.TimeUnit
@@ -33,6 +34,12 @@ object RetrofitInstance {
                 }
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(10, TimeUnit.SECONDS)
+                // The PC's Python API server closes every connection after one
+                // response (no HTTP keep-alive). Without this, OkHttp pools and
+                // reuses connections anyway, racing the server's close and
+                // surfacing as "unexpected end of stream".
+                .connectionPool(ConnectionPool(0, 1, TimeUnit.NANOSECONDS))
+                .retryOnConnectionFailure(true)
                 .build()
 
             retrofit = Retrofit.Builder()
