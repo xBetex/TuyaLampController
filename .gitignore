@@ -17,3 +17,9 @@ build/
 .vscode/
 .claude/
 *.spec
+
+# Android (SmartLampApp/)
+.gradle/
+local.properties
+captures/
+.cxx/
