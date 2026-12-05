@@ -65,6 +65,18 @@ def test_unauthorized_control_request_is_rejected(api_server):
     assert payload["error"] == "Unauthorized"
 
 
+def test_server_responds_without_stderr(api_server, monkeypatch):
+    # pythonw.exe (tray mode) runs with sys.stderr = None
+    monkeypatch.setattr("sys.stderr", None)
+
+    status, payload = _request(api_server + "/status", token=API_TOKEN)
+    assert status == 200
+    assert payload == {"ok": True, "data": {"connected": True}}
+
+    status, payload = _request(api_server + "/status")
+    assert status == 401
+
+
 def test_server_rejects_short_api_token():
     with pytest.raises(ValueError, match="at least 32 characters"):
         start_api_server(

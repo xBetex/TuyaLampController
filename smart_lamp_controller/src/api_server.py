@@ -5,7 +5,10 @@ Uses Python stdlib http.server to avoid external dependencies.
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
 import json
+import logging
 import threading
+
+logger = logging.getLogger(__name__)
 
 # Types are duck-typed; we expect device_manager and effects_engine
 
@@ -20,6 +23,15 @@ class LampApiHandler(BaseHTTPRequestHandler):
     effects_engine = None
     ui_callback = None
     api_token = None
+
+    # BaseHTTPRequestHandler writes these to sys.stderr, which is None under
+    # pythonw.exe (tray mode): every send_response() raised before any bytes
+    # went out, so clients saw an empty reply.
+    def log_message(self, format, *args):
+        logger.debug("%s - %s", self.address_string(), format % args)
+
+    def log_error(self, format, *args):
+        logger.warning("%s - %s", self.address_string(), format % args)
 
     def _send(self, code: int, payload: dict):
         body = json.dumps(payload).encode("utf-8")
@@ -322,6 +334,11 @@ class LampApiHandler(BaseHTTPRequestHandler):
             self._send(code, payload)
 
 
+class _LampHTTPServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        logger.exception("API request from %s failed", client_address[0])
+
+
 def start_api_server(
     device_manager,
     effects_engine,
@@ -337,7 +354,7 @@ def start_api_server(
     LampApiHandler.effects_engine = effects_engine
     LampApiHandler.ui_callback = ui_callback
     LampApiHandler.api_token = api_token
-    httpd = ThreadingHTTPServer((host, port), LampApiHandler)
+    httpd = _LampHTTPServer((host, port), LampApiHandler)
 
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
